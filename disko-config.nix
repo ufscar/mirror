@@ -35,6 +35,8 @@
         content = {
           type = "filesystem";
           format = "ext4";
+          # Em 10 TiB, a reserva padrão de 5% retém 512 GiB fora do alcance dos espelhos.
+          extraArgs = [ "-m" "1" ];
           mountpoint = "/data";
           mountOptions = [ "noatime" "barrier=0" "max_batch_time=10000000" "noauto_da_alloc" "nofail" "x-systemd.device-timeout=5" ];
         };

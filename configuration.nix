@@ -6,6 +6,12 @@
 
 let
   enableDeclarativeSyncthingConfig = false;
+  # /data é nofail: o sistema pode iniciar sem o disco, os espelhos não.
+  afterAndBoundTo = units: {
+    after = units;
+    bindsTo = units;
+  };
+  mirrorWriter = afterAndBoundTo [ "data.mount" "mirror-directories.service" ];
   archvsync = inputs.archvsync.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
     # Limita a consulta do trace para que uma conexão travada não bloqueie o timer.
     postPatch = (old.postPatch or "") + ''
@@ -120,8 +126,7 @@ in
   users.users.rsync = {
     isSystemUser = true;
     home = "/data/mirror";
-    createHome = true;
-    homeMode = "755";
+    createHome = false;
     group = "rsync";
   };
   users.groups.rsync = {};
@@ -232,9 +237,21 @@ in
     # Syntax:
     # "d <path> <permissions> <user> <group> <age> <additional-flags>"
     "d /var/log/ftpsync 0755 rsync rsync - -"
-    "d /data/mirror/chaotic-aur 0755 syncthing syncthing - -"
   ];
 
+  systemd.services.mirror-directories = (afterAndBoundTo [ "data.mount" ]) // {
+    unitConfig.AssertPathIsMountPoint = "/data";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      install -d -m 0755 -o rsync -g rsync /data/mirror
+      install -d -m 0755 -o syncthing -g syncthing /data/mirror/chaotic-aur
+    '';
+  };
+
+  systemd.services.syncthing = mirrorWriter;
   services.syncthing = {
     enable = true;
     dataDir = "/home/syncthing";
@@ -271,7 +288,7 @@ in
     };
   };
 
-  systemd.services.sync-archlinux = {
+  systemd.services.sync-archlinux = mirrorWriter // {
     script = lib.readFile ./scripts/sync-archlinux.sh;
     path = [
       pkgs.diffutils
@@ -290,7 +307,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-archlinux-arm = {
+  systemd.services.sync-archlinux-arm = mirrorWriter // {
     script = ''
       target="/data/mirror/archlinux-arm"
       rsync_url="rsync://de3.mirror.archlinuxarm.org/archlinux-arm"
@@ -318,7 +335,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-archriscv = {
+  systemd.services.sync-archriscv = mirrorWriter // {
     script = ''
       rsync -rlptH --safe-links --delete-delay --delay-updates --timeout=600 --contimeout=60 --no-motd --quiet rsync://archriscv.felixc.at/archriscv /data/mirror/archriscv
     '';
@@ -334,7 +351,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-archlinux32 = {
+  systemd.services.sync-archlinux32 = mirrorWriter // {
     script = lib.readFile ./scripts/sync-archlinux32.sh;
     path = [
       pkgs.curl
@@ -366,7 +383,7 @@ in
     LOGDIR=/var/log/ftpsync
   '';
 
-  systemd.services.sync-debian = {
+  systemd.services.sync-debian = mirrorWriter // {
     script = ''
       ftpsync-cron
     '';
@@ -388,7 +405,7 @@ in
 
   systemd.timers.sync-debian.timerConfig.AccuracySec = "1s";
 
-  systemd.services.sync-ubuntu = {
+  systemd.services.sync-ubuntu = mirrorWriter // {
     script = ''
       target="/data/mirror/ubuntu"
       rsync_url="rsync://ubuntu.c3sl.ufpr.br/ubuntu"
@@ -415,7 +432,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-mint-packages = {
+  systemd.services.sync-mint-packages = mirrorWriter // {
     script = ''
       rsync -rlptH --safe-links --delete-delay --delay-updates --timeout=600 --contimeout=60 --no-motd --quiet rsync-packages.linuxmint.com::packages /data/mirror/mint-archive
     '';
@@ -431,7 +448,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-opensuse = {
+  systemd.services.sync-opensuse = mirrorWriter // {
     script = ''
       rsync -rlptH --safe-links --delete-after --delay-updates --delete-excluded --timeout=600 --contimeout=60 --no-motd --quiet \
         --exclude='debug/' \
@@ -464,7 +481,7 @@ in
     restartIfChanged = false;
   };
 
-  systemd.services.sync-termux-packages = {
+  systemd.services.sync-termux-packages = mirrorWriter // {
     script = ''
       rsync -rlptH --safe-links --delete-delay --delay-updates --timeout=600 --contimeout=60 --no-motd --quiet rsync://packages.termux.dev/termux /data/mirror/termux
     '';
